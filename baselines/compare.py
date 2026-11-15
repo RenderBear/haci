@@ -29,7 +29,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from params import EVAL  # noqa: E402
+from params import EVAL, repo_path  # noqa: E402
 from haci.boundary_bench import collect, evaluate_image, exit_on_interrupt, write_bsr_files  # noqa: E402
 from baselines import canny, sobel  # noqa: E402
 
@@ -132,11 +132,11 @@ def print_table(output_dir, haci_dir):
 def main():
     ap = argparse.ArgumentParser(description="Canny / Sobel baselines on the HaCI benchmark")
     ap.add_argument("--dataset", default="BRIND")
-    ap.add_argument("--images", default="data/test/imgs")
-    ap.add_argument("--test_gt", default="data/test/gt")
+    ap.add_argument("--images", default=repo_path("data/test/imgs"))
+    ap.add_argument("--test_gt", default=repo_path("data/test/gt"))
     ap.add_argument("--gt_format", default=None)
     ap.add_argument("-n", type=int, default=None, help="Cap number of images")
-    ap.add_argument("--output_dir", default="output/compare")
+    ap.add_argument("--output_dir", default=repo_path("output/compare"))
     ap.add_argument("--haci_dir", default=None, help="test.py output dir (default: <output_dir>/haci)")
     ap.add_argument("--canny_sigmas", type=float, nargs="+", default=[canny.SIGMA])
     ap.add_argument("--methods", nargs="+", default=None, help="Subset of method names to run")

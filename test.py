@@ -15,7 +15,7 @@ import numpy as np
 import torch
 from PIL import Image
 
-from params import L1, SEED, EVAL
+from params import L1, SEED, EVAL, repo_path
 from haci.L0 import compute_interior
 from haci.L1 import pad_for_patch_grid
 from haci.renderer import (
@@ -92,7 +92,6 @@ def run_image_inference(
     ir_np = np.array(Image.open(img_path).convert("RGB"), dtype=np.float32) / 255.0
     ir_p, H0, W0 = pad_for_patch_grid(ir_np, L1.PATCH_SIZE, L1.PATCH_OVERLAP)
     Hp, Wp = ir_p.shape[:2]
-    notch = getattr(model, "l0_notch", None)
 
     # The path training takes in prepare_batch: everything stays on the device until the maps
     # are final.
@@ -100,7 +99,7 @@ def run_image_inference(
         ir_t = torch.from_numpy(ir_p).to(device)
         bm_t = ~compute_interior(Hp, Wp, device)
         l0_dev = build_l0_pix_live(
-            ir_t, bm_t, model.l0_metric, device, notch=notch, gain=model.l0_gain,
+            ir_t, bm_t, model.l0_metric, device, blur=model.l0_blur, gain=model.l0_gain,
         )
         cf_dev = run_moments_cells_flat(
             l0_dev, bm_t, H0, W0, device, kappa_vm=model.seed.kappa_vm,
@@ -155,12 +154,12 @@ def main():
         default="BRIND",
         help="Dataset name shown in the report (default matches data/test: BRIND).",
     )
-    ap.add_argument("--images", default="data/test/imgs")
+    ap.add_argument("--images", default=repo_path("data/test/imgs"))
     ap.add_argument("-n", type=int, default=None, help="Cap number of images")
-    ap.add_argument("--test_gt", default="data/test/gt")
+    ap.add_argument("--test_gt", default=repo_path("data/test/gt"))
     ap.add_argument("--gt_format", default=None)
-    ap.add_argument("--model", default="pretrained/final.pt")
-    ap.add_argument("--output_dir", default="output/test")
+    ap.add_argument("--model", default=repo_path("pretrained/edge.pt"))
+    ap.add_argument("--output_dir", default=repo_path("output/test"))
     ap.add_argument("--device", default=None)
     ap.add_argument(
         "--diagnostics",

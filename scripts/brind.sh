@@ -3,6 +3,11 @@
 # Source: https://github.com/xavysp/BRIND (300 train / 200 test).
 set -eu
 
+# The repository root (where pyproject.toml is), from this script's own location: the default
+# output goes there wherever the script is run from. A relative --data-root is taken from the
+# current directory, as typed.
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+
 usage() {
   cat <<'EOF'
 Usage: sh scripts/brind.sh [--src-dir DIR] [--data-root DIR]
@@ -14,7 +19,8 @@ Clones https://github.com/xavysp/BRIND (or uses an existing clone) and writes:
   DATA_ROOT/test/gt      200 test edge maps (.png)
 
   --src-dir DIR    existing BRIND clone (has train_imgs/, train_gt/, test_imgs/, test_gt/)
-  --data-root DIR  output root (default: data, where train.py and test.py look by default)
+  --data-root DIR  output root (default: data/ in the repository root, where train.py and
+                   test.py look by default when run from there)
 
 Only the combined edge map is published there; the per-type maps (reflectance,
 illumination, normal, depth) are at https://github.com/MengyangPu/RINDNet.
@@ -22,7 +28,7 @@ EOF
 }
 
 SRC=""
-ROOT="data"
+ROOT="$REPO/data"
 while [ $# -gt 0 ]; do
   case "$1" in
     --src-dir|--data-root)

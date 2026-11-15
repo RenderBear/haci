@@ -11,7 +11,7 @@ import numpy as np
 import torch
 from PIL import Image
 
-from params import L0, L1, SEED, EVAL, INFER
+from params import L0, L1, SEED, EVAL, INFER, repo_path
 from haci.L0 import compute_l0_rgb, compute_interior
 from haci.L1 import z_from_l0_harmonics, pad_for_patch_grid, compute_cell_moments
 from haci.renderer import (
@@ -79,7 +79,7 @@ def _sync(device):
         torch.cuda.synchronize()
 
 
-def run_l0_l1(img_path, device, metric=None, notch=None, gain=None, *, kappa_vm):
+def run_l0_l1(img_path, device, metric=None, blur=None, gain=None, *, kappa_vm):
     timings = {}
 
     _sync(device)
@@ -97,7 +97,7 @@ def run_l0_l1(img_path, device, metric=None, notch=None, gain=None, *, kappa_vm)
             gamma=L0.GAMMA,
             offsets=L0.OFFSETS,
             metric=metric,
-            notch=notch,
+            blur=blur,
             gain=gain,
         )
     h_np = h.cpu().numpy()
@@ -351,8 +351,8 @@ def _format_model_summary(model) -> list[str]:
 def main():
     ap = argparse.ArgumentParser(description="HaCI single-image inference")
     ap.add_argument("-i", "--image", required=True, help="Path to the input image.")
-    ap.add_argument("--output_dir", default="output/results")
-    ap.add_argument("--model", default="pretrained/final.pt")
+    ap.add_argument("--output_dir", default=repo_path("output/results"))
+    ap.add_argument("--model", default=repo_path("pretrained/edge.pt"))
     ap.add_argument(
         "-t",
         "--threshold",
@@ -411,7 +411,7 @@ def main():
         img_path,
         device,
         metric=model.l0_metric,
-        notch=getattr(model, "l0_notch", None),
+        blur=model.l0_blur,
         gain=getattr(model, "l0_gain", None),
         kappa_vm=model.seed.kappa_vm,
     )

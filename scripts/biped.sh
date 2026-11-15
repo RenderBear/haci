@@ -3,6 +3,11 @@
 # Source: https://www.kaggle.com/datasets/xavysp/biped
 set -eu
 
+# The repository root (where pyproject.toml is), from this script's own location: the default
+# output goes there wherever the script is run from. A relative --data-root is taken from the
+# current directory, as typed.
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+
 usage() {
   cat <<'EOF'
 Usage: sh scripts/biped.sh (--kaggle | --src-dir DIR) [--data-root DIR]
@@ -17,13 +22,13 @@ Writes:
                    Kaggle API token: ~/.kaggle/kaggle.json or KAGGLE_USERNAME/KAGGLE_KEY.
   --src-dir DIR    an already downloaded and extracted BIPED (any folder containing
                    edges/imgs/train/rgbr/real); if it holds BIPED and BIPEDv2, v2 is used
-  --data-root DIR  output root (default: BIPED)
+  --data-root DIR  output root (default: BIPED/ in the repository root)
 EOF
 }
 
 SRC=""
 KAGGLE=0
-ROOT="BIPED"
+ROOT="$REPO/BIPED"
 while [ $# -gt 0 ]; do
   case "$1" in
     --kaggle) KAGGLE=1; shift ;;

@@ -29,6 +29,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from params import repo_path  # noqa: E402
+
 RESOLUTIONS = {"native": None, "720p": (1280, 720), "1080p": (1920, 1080)}
 
 
@@ -59,7 +61,7 @@ def worker(args) -> dict:
 
         T = _load_test_module()
         device = torch.device(args.device or T.default_device())
-        ckpt = torch.load(ROOT / "pretrained/final.pt", map_location="cpu", weights_only=False)
+        ckpt = torch.load(ROOT / "pretrained/edge.pt", map_location="cpu", weights_only=False)
         model = T.build_model(ckpt, device)
         tmp = tempfile.mkdtemp()
         paths = []
@@ -118,8 +120,8 @@ def worker(args) -> dict:
 
 def main():
     ap = argparse.ArgumentParser(description="Speed and memory of Sobel, Canny and HaCI")
-    ap.add_argument("--images", default="data/test/imgs")
-    ap.add_argument("--output", default="output/compare/profile.json")
+    ap.add_argument("--images", default=repo_path("data/test/imgs"))
+    ap.add_argument("--output", default=repo_path("output/compare/profile.json"))
     ap.add_argument("--canny_sigma", type=float, default=None)
     ap.add_argument("--canny_t", type=float, default=None, help="Default: ODS threshold from compare.py")
     ap.add_argument("--methods", nargs="+", default=["sobel", "sobel_nms", "canny", "haci"])
@@ -160,7 +162,7 @@ def main():
                 cmd = [
                     sys.executable, __file__, "--worker", "--method", method, "--res", res,
                     "--threads", str(th), "-n", str(n), "--repeats", str(rep),
-                    "--images", args.images, "--canny_sigma", str(sigma), "--canny_t", str(t),
+                    "--images", os.path.abspath(args.images), "--canny_sigma", str(sigma), "--canny_t", str(t),
                 ]
                 if args.device:
                     cmd += ["--device", args.device]

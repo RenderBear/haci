@@ -18,9 +18,9 @@ from haci.L0 import (
     load_image,
     compute_l0_rgb,
     compute_interior,
+    L0Blur,
     L0GainControl,
     L0LearnedMetric,
-    L0Notch,
 )
 from haci.L1 import (
     stride_from_patch_overlap,
@@ -35,7 +35,7 @@ from haci.renderer import (
     proj_to_device,
     upgrade_renderer_state_dict,
 )
-from params import L0, L1, SEED, TRAIN, VIZ
+from params import L0, L1, SEED, TRAIN, VIZ, repo_path
 
 
 def build_l0_pix(
@@ -82,7 +82,7 @@ def build_l0_pix_live(
     border_mask: torch.Tensor,
     metric: L0LearnedMetric,
     device: torch.device,
-    notch: L0Notch | None = None,
+    blur: L0Blur | None = None,
     gain: L0GainControl | None = None,
 ) -> dict[str, torch.Tensor]:
     if not isinstance(img, torch.Tensor):
@@ -96,7 +96,7 @@ def build_l0_pix_live(
         gamma=L0.GAMMA,
         offsets=L0.OFFSETS,
         metric=metric,
-        notch=notch,
+        blur=blur,
         gain=gain,
     )
     z1_re, z1_im = s[..., 0], s[..., 1]
@@ -237,7 +237,7 @@ class HaCIE2E(nn.Module):
         super().__init__()
         _ = kw
         self.l0_metric = L0LearnedMetric()
-        self.l0_notch = L0Notch() if bool(getattr(L0, "NOTCH_ENABLED", False)) else None
+        self.l0_blur = L0Blur()
         self.l0_gain = L0GainControl()
         self.seed = ContourSeed(eps=eps)
         self.renderer = ModulationRenderer()
@@ -278,7 +278,7 @@ def prepare_batch(items, device, model: HaCIE2E):
             )
         l0_dev = build_l0_pix_live(
             img, border_mask, model.l0_metric, device,
-            notch=model.l0_notch, gain=model.l0_gain,
+            blur=model.l0_blur, gain=model.l0_gain,
         )
         cf_dev = run_moments_cells_flat(
             l0_dev,
@@ -691,13 +691,11 @@ def format_l0_param_lines(model: HaCIE2E, *, indent: str = "  ") -> list[str]:
         f"{indent}  [1] {_row(w[1])}",
         f"{indent}  [2] {_row(w[2])}",
     ]
-    n = model.l0_notch
-    if n is not None:
-        lines.extend([
-            "",
-            f"{indent}notch: w_n={n.omega_n.item():.3g}  "
-            f"σ_n={n.sigma_n.item():.3g}  d={n.d.item():.3g}  L={2 * n.H + 1}",
-        ])
+    b = model.l0_blur
+    lines.extend([
+        "",
+        f"{indent}blur: σ={b.sigma.item():.3g} px  L={2 * b.R + 1}",
+    ])
     g = model.l0_gain
     lines.extend([
         "",
@@ -746,8 +744,7 @@ def format_renderer_param_lines(r, *, indent: str = "  ") -> list[str]:
 
 def format_model_param_counts(model: HaCIE2E) -> tuple[int, int, int, int]:
     n_l0 = sum(p.numel() for p in model.l0_metric.parameters())
-    if model.l0_notch is not None:
-        n_l0 += sum(p.numel() for p in model.l0_notch.parameters())
+    n_l0 += sum(p.numel() for p in model.l0_blur.parameters())
     n_l0 += sum(p.numel() for p in model.l0_gain.parameters())
     n_seed = sum(p.numel() for p in model.seed.parameters())
     n_renderer = sum(p.numel() for p in model.renderer.parameters())
@@ -805,12 +802,12 @@ def _format_hms(seconds: float) -> str:
 def main():
     wall_start = time.time()
     ap = argparse.ArgumentParser()
-    ap.add_argument("--train_imgs", default="data/train/imgs")
-    ap.add_argument("--train_gt", default="data/train/gt")
+    ap.add_argument("--train_imgs", default=repo_path("data/train/imgs"))
+    ap.add_argument("--train_gt", default=repo_path("data/train/gt"))
     ap.add_argument("--gt_format", default=None)
-    ap.add_argument("--cache_dir", default="cache")
-    ap.add_argument("--output_dir", default="output")
-    ap.add_argument("--checkpoints_dir", default="output/checkpoints")
+    ap.add_argument("--cache_dir", default=repo_path("cache"))
+    ap.add_argument("--output_dir", default=repo_path("output"))
+    ap.add_argument("--checkpoints_dir", default=repo_path("output/checkpoints"))
     ap.add_argument("-n", type=int, default=None, help="Cap number of images")
     ap.add_argument("--epochs", type=int, default=TRAIN.EPOCHS)
     ap.add_argument("--lr", type=float, default=TRAIN.LR)

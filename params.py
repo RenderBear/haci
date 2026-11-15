@@ -2,7 +2,25 @@ r"""Shared pipeline hyperparameters, module inits, and script defaults."""
 
 from __future__ import annotations
 
+import os
 from types import SimpleNamespace
+
+# The repository root: this file's folder, where pyproject.toml is.
+ROOT = os.path.dirname(os.path.abspath(__file__))
+
+
+def repo_path(rel: str) -> str:
+    """A default path of train, test or infer, anchored to the repository root wherever the command
+    is run from. From the root (or a folder above it) it is written relative to the current
+    directory, so it reads as before (``data/train/imgs``); from anywhere else, in full. A path
+    given on the command line is not passed through this: it is taken from the current directory,
+    as typed."""
+    path = os.path.join(ROOT, rel)
+    try:
+        short = os.path.relpath(path)
+    except ValueError:  # no relative path to it: another drive, on Windows
+        return path
+    return path if short.startswith("..") else short
 
 # ── L0: split-channel harmonic projection (lum / chroma Naka–Rushton) ─────────
 L0 = SimpleNamespace(
@@ -15,11 +33,11 @@ L0 = SimpleNamespace(
     ETA_CHR=0.01,
     GAMMA=1.0,
     EPS=1e-6,
-    NOTCH_ENABLED=True,
-    NOTCH_HALF_WIDTH=4,
-    NOTCH_OMEGA_N_INIT=1.0 / 8,
-    NOTCH_SIGMA_N_INIT=1.0 / 32,
-    NOTCH_D_INIT=0.8,
+    # Inner scale (L0Blur): a unit-gain Gaussian of learned width σ on the projected channels
+    # before the 1 px differences, truncated at BLUR_RADIUS px. 0.6 px is about where the JPEG
+    # notch it replaces had trained itself to (a low-pass closest to a Gaussian of 0.64 px).
+    BLUR_SIGMA_INIT=0.6,
+    BLUR_RADIUS=4,
     # Contrast gain control (L0GainControl): each direction's drive is divided by η² + its own
     # energy + λ·G_r ∗ (energy pooled over directions). λ starts ≈ 0, i.e. the per-direction L0.
     # G_r is truncated at POOL_RADIUS px. Coarser offsets (2 and 4 px) were tried here and their

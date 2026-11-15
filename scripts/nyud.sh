@@ -5,6 +5,10 @@ set -eu
 
 URL="https://www.dropbox.com/s/upuvhbjh4nbji02/eccv14-data.tgz?dl=1"
 HERE=$(cd "$(dirname "$0")" && pwd)
+# The repository root (where pyproject.toml is), from this script's own location: the default
+# output goes there wherever the script is run from. A relative --data-root is taken from the
+# current directory, as typed.
+REPO=$(cd "$HERE/.." && pwd)
 
 usage() {
   cat <<'EOF'
@@ -18,14 +22,14 @@ extracted copy, and writes:
   DATA_ROOT/test/gt
 
   --src-dir DIR    an extracted eccv14-data directory (contains data/ and benchmarkData/)
-  --data-root DIR  output root (default: NYUDv2)
+  --data-root DIR  output root (default: NYUDv2/ in the repository root)
 
 Source: https://github.com/s-gupta/rcnn-depth (Gupta, Girshick, Arbelaez, Malik, ECCV 2014).
 EOF
 }
 
 SRC=""
-ROOT="NYUDv2"
+ROOT="$REPO/NYUDv2"
 while [ $# -gt 0 ]; do
   case "$1" in
     --src-dir|--data-root)
@@ -54,5 +58,5 @@ if [ -z "$SRC" ]; then
   SRC=$(dirname "$BENCH")
 fi
 
-uv run --project "$HERE/.." python "$HERE/nyud_prepare.py" --src "$SRC" --out "$ROOT"
+uv run --project "$REPO" python "$HERE/nyud_prepare.py" --src "$SRC" --out "$ROOT"
 echo "NYUD ready in $ROOT/{train,test} (test with --tol 0.011)"

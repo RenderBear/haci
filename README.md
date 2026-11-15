@@ -21,7 +21,7 @@ For collaboration contact me on: siddharth.br@proton.me
 ## Examples
 
 <p align="center">
-  <img src="assets/base.png" alt="Input example" width="48%" />
+  <img src="assets/cat.png" alt="Input example" width="48%" />
   <img src="assets/edges.png" alt="Detected edges" width="48%" />
 </p>
 
@@ -42,26 +42,26 @@ For collaboration contact me on: siddharth.br@proton.me
   <img src="assets/staircase_edges.png" alt="Spiral staircase edges" width="48%" />
 </p>
 
-<p align="center"><em>Left: input image. Right: HaCI edge map from the bundled pretrained model.</em></p>
+<p align="center"><em>Left: input image. Right: HaCI edge map from the bundled pretrained model, thresholded at 0.74 the ODS threshold on BRIND</em></p>
 
 ## Benchmarks
 
-Scores for `pretrained/final.pt` on the BRIND test set (200 images; the model was trained on the 300-image BRIND train split). Evaluation uses the Berkeley boundary benchmark: 99 thresholds and `maxDist` 0.0075 (≈4.3 px on 481×321 images). Predictions are thinned before one-to-one matching; see [Test](#test).
+Scores for `pretrained/edge.pt` on the BRIND test set (200 images; the model was trained on the 300-image BRIND train split). Evaluation uses the Berkeley boundary benchmark: 99 thresholds and `maxDist` 0.0075 (≈4.3 px on 481×321 images). Predictions are thinned before one-to-one matching; see [Test](#test).
 
-| Output | ODS | Precision | Recall | OIS | AP |
-| --- | --- | --- | --- | --- | --- |
-| NMS-thinned map (`s_eval`) | 0.7179 | 0.6791 | 0.7614 | 0.7402 | 0.7651 |
-| Raw soft map (`c_eval`) | 0.7158 | 0.6842 | 0.7505 | 0.7373 | 0.6723 |
+| Output | ODS | Threshold | Precision | Recall | OIS | AP |
+| --- | --- | --- | --- | --- | --- | --- |
+| NMS-thinned map (`s_eval`) | 0.7160 | 0.74 | 0.6841 | 0.7509 | 0.7383 | 0.7598 |
+| Raw soft map (`c_eval`) | 0.7136 | 0.74 | 0.6891 | 0.7399 | 0.7347 | 0.6655 |
 
-Precision and recall are taken at the ODS threshold (0.71 for both maps).
+Threshold is the cut on the map at which ODS is reached; precision and recall are taken there.
 
 Speed and memory, measured on MPS (Apple M4) with `baselines/speed.py`. 
 
 | Resolution | Time | Host memory | GPU memory |
 | --- | --- | --- | --- |
-| 481×321 | 36 ms | 124 MB | 1.1 GB |
+| 481×321 | 35 ms | 123 MB | 1.1 GB |
 | 1280×720 | 201 ms | 171 MB | 1.1 GB |
-| 1920×1080 | 459 ms | 233 MB | 2.2 GB |
+| 1920×1080 | 457 ms | 233 MB | 2.2 GB |
 
 ## Structure
 
@@ -88,7 +88,7 @@ HaCI/
 │   └── test/imgs, test/gt   # 200 evaluation pairs
 ├── BIPED/, NYUDv2/          # other datasets, same {train,test}/{imgs,gt} layout (scripts/)
 ├── pretrained/
-│   └── final.pt             # bundled weights — infer / test without training
+│   └── edge.pt              # bundled weights — infer / test without training
 └── output/
     ├── checkpoints/         # final.pt, intermediate.pt
     └── test/{c_eval,s_eval}/ # results.json, eval_bdry*.txt, preds/
@@ -168,19 +168,19 @@ On `mps`, the renderer's splat and its gradient run as Metal kernels (`haci/spla
 `infer` takes the path to the image with `-i` / `--image`:
 
 ```bash
-uv run infer -i assets/base.png
+uv run infer -i assets/cat.png
 uv run infer -i ~/Pictures/photo.jpg
 ```
 
-Outputs go to `--output_dir` (default: `output/results/`). Add `-d` / `--diagnostics` for pinwheel, ρ maps, and overlay PNGs; add `-v` / `--verbose` to print learned parameters.
+Outputs go to `--output_dir` (default: `output/results/`). Add `-d` / `--diagnostics` for pinwheel, ρ maps, and overlay PNGs; add `-v` / `--verbose` to print learned parameters. Use `-t` to set the treshold, default is 0.5. 
 
 ### Pretrained model
 
-A pretrained checkpoint is included at `pretrained/final.pt` (learned L0 metric and gain control, seed, renderer). It's the default `--model` for **infer** and **test**, so you can run them without training your own weights. `test` and `train` default to BRIND in `data/`, which `scripts/brind.sh` creates:
+A pretrained checkpoint is included at `pretrained/edge.pt` (learned L0 metric and gain control, seed, renderer). It's the default `--model` for **infer** and **test**, so you can run them without training your own weights. `test` and `train` default to BRIND in `data/`, which `scripts/brind.sh` creates. Default paths (`data/`, `pretrained/`, `output/`, `cache/`, and the folders the dataset scripts write) are taken from the repository root, wherever a command is run from; a path you pass is taken from your current directory:
 
 ```bash
 # inference
-uv run infer -i assets/base.png
+uv run infer -i assets/cat.png
 
 # evaluation on the BRIND test set
 sh scripts/brind.sh
@@ -361,7 +361,7 @@ The protocol follows the Berkeley benchmark (`haci/boundary_bench.py`). At each 
 | `--images`     | `data/test/imgs`              | RGB test images (`.jpg`/`.png`)                                   |
 | `--test_gt`    | `data/test/gt`                | Ground truth maps (`.png`/`.jpg`/`.mat`)                          |
 | `--gt_format`  | auto                          | `png` or `mat` (BSDS)                                             |
-| `--model`      | `pretrained/final.pt`         | Checkpoint                                                        |
+| `--model`      | `pretrained/edge.pt`          | Checkpoint                                                        |
 | `--output_dir` | `output/test`                 | Output directory                                                  |
 | `-n`           | all                           | Cap number of images                                              |
 | `--device`     | CUDA, else MPS, else CPU      | `cpu`, `cuda`, or `mps`                                           |
@@ -380,8 +380,8 @@ Each `output_dir/{c_eval,s_eval}/` gets `results.json` (summary, PR curve, per-i
 Single-image edge detection on the image at the `-i` path.
 
 ```bash
-# assets/base.png → output/results/
-uv run infer -i assets/base.png
+# assets/cat.png → output/results/
+uv run infer -i assets/cat.png
 
 # your own image and checkpoint, with diagnostics and learned parameters
 uv run infer -i /path/to/images/photo.png \
@@ -391,7 +391,7 @@ uv run infer -i /path/to/images/photo.png \
 | Flag           | Default                       | Role                                                              |
 | -------------- | ----------------------------- | ----------------------------------------------------------------- |
 | `-i`, `--image`| *(required)*                  | Path to the input image                                           |
-| `--model`      | `pretrained/final.pt`         | Checkpoint                                                        |
+| `--model`      | `pretrained/edge.pt`          | Checkpoint                                                        |
 | `--output_dir` | `output/results`              | Where edge PNGs (and diagnostics) are written                     |
 | `-d`, `--diagnostics` | off                    | Save pinwheel, ρ maps, geometry, overlay, etc.                    |
 | `-t`, `--threshold` | `0.5`                     | Binarization threshold on the soft boundary map                   |

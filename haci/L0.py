@@ -41,11 +41,6 @@ def _softplus_inv(y: float) -> float:
     return math.log(math.expm1(y))
 
 
-def _logit(p: float) -> float:
-    p = float(np.clip(p, 1e-6, 1.0 - 1e-6))
-    return math.log(p / (1.0 - p))
-
-
 class L0LearnedMetric(nn.Module):
 
     def __init__(
@@ -138,68 +133,34 @@ class L0LearnedMetric(nn.Module):
             )
 
 
-class L0Notch(nn.Module):
+class L0Blur(nn.Module):
+    """L0's inner scale: a unit-gain Gaussian of learned width σ on the projected channels, so the
+    1 px differences after it are Gaussian-derivative measurements at that scale (the optics and
+    cone aperture in front of the retina's centre-surround). Its kernel is non-negative, so a step
+    stays monotone: nothing rings beside it for the gain control to lift."""
 
     def __init__(
         self,
         *,
-        half_width: int | None = None,
-        omega_n_init: float | None = None,
-        sigma_n_init: float | None = None,
-        d_init: float | None = None,
+        sigma_init: float | None = None,
+        radius: int | None = None,
         learnable: bool = True,
     ) -> None:
         super().__init__()
-        H = int(half_width if half_width is not None else getattr(_L0_PARAMS, "NOTCH_HALF_WIDTH", 4))
-        wn = float(omega_n_init if omega_n_init is not None else getattr(_L0_PARAMS, "NOTCH_OMEGA_N_INIT", 1.0 / 8))
-        sn = float(sigma_n_init if sigma_n_init is not None else getattr(_L0_PARAMS, "NOTCH_SIGMA_N_INIT", 1.0 / 32))
-        dd = float(d_init if d_init is not None else getattr(_L0_PARAMS, "NOTCH_D_INIT", 0.8))
-        self.H = H
-        rho_omega = _logit(2.0 * wn)
-        rho_sigma = _softplus_inv(sn)
-        rho_d = _logit(dd)
+        self.R = int(radius if radius is not None else getattr(_L0_PARAMS, "BLUR_RADIUS", 4))
+        sig = float(sigma_init if sigma_init is not None else getattr(_L0_PARAMS, "BLUR_SIGMA_INIT", 0.6))
+        rho_sigma = torch.tensor(_softplus_inv(sig), dtype=torch.float32)
         if learnable:
-            self.rho_omega = nn.Parameter(torch.tensor(rho_omega, dtype=torch.float32))
-            self.rho_sigma = nn.Parameter(torch.tensor(rho_sigma, dtype=torch.float32))
-            self.rho_d = nn.Parameter(torch.tensor(rho_d, dtype=torch.float32))
+            self.rho_sigma = nn.Parameter(rho_sigma)
         else:
-            self.register_buffer("rho_omega", torch.tensor(rho_omega, dtype=torch.float32))
-            self.register_buffer("rho_sigma", torch.tensor(rho_sigma, dtype=torch.float32))
-            self.register_buffer("rho_d", torch.tensor(rho_d, dtype=torch.float32))
+            self.register_buffer("rho_sigma", rho_sigma)
 
     @property
-    def omega_n(self) -> torch.Tensor:
-        return 0.5 * torch.sigmoid(self.rho_omega)
-
-    @property
-    def sigma_n(self) -> torch.Tensor:
+    def sigma(self) -> torch.Tensor:
         return F.softplus(self.rho_sigma)
 
-    @property
-    def d(self) -> torch.Tensor:
-        return torch.sigmoid(self.rho_d)
-
-    def build_kernel(self) -> torch.Tensor:
-        H = self.H
-        L = 2 * H + 1
-        device = self.rho_omega.device
-        dtype = self.rho_omega.dtype
-        omega_n = self.omega_n.to(dtype=dtype)
-        sigma_n = self.sigma_n.to(dtype=dtype)
-        d = self.d.to(dtype=dtype)
-        m = torch.arange(-H, H + 1, device=device, dtype=dtype)
-        omega_m = m / float(L)
-        N = 1.0 - d * torch.exp(-((omega_m.abs() - omega_n) ** 2) / (2.0 * sigma_n ** 2))
-        n_idx = torch.arange(-H, H + 1, device=device, dtype=dtype)
-        cos_basis = torch.cos(2.0 * math.pi * omega_m.unsqueeze(0) * n_idx.unsqueeze(1))
-        return (N.unsqueeze(0) * cos_basis).sum(dim=1) / float(L)
-
     def filter_channels(self, u: torch.Tensor) -> torch.Tensor:
-        h = self.build_kernel()
-        return torch.stack(
-            [_apply_notch_separable(u[..., i], h) for i in range(u.shape[-1])],
-            dim=-1,
-        )
+        return _blur_hwc(u, _gaussian_1d(self.sigma.to(u.dtype), self.R, u.device, u.dtype))
 
 
 def resolve_eta(eta: EtaArg) -> float:
@@ -246,18 +207,6 @@ def compute_interior(H: int, W: int, device: torch.device) -> torch.Tensor:
     interior[:, 0] = False
     interior[:, -1] = False
     return interior
-
-
-def _apply_notch_separable(ch: torch.Tensor, h: torch.Tensor) -> torch.Tensor:
-    H_k = (h.shape[0] - 1) // 2
-    x = ch.unsqueeze(0).unsqueeze(0)
-    x = F.pad(x, [H_k, H_k, H_k, H_k], mode="replicate")
-    h = h.to(device=ch.device, dtype=ch.dtype)
-    h_row = h.view(1, 1, 1, -1)
-    h_col = h.view(1, 1, -1, 1)
-    x = F.conv2d(x, h_row)
-    x = F.conv2d(x, h_col)
-    return x.squeeze(0).squeeze(0)
 
 
 def sf(
@@ -552,7 +501,7 @@ def compute_contrast_field_rgb(
     return h, vld, el, g
 
 
-def _compute_l0_rgb_notched(
+def _compute_l0_rgb_blurred(
     img_rgb: torch.Tensor,
     *,
     eta_lum: float,
@@ -560,7 +509,7 @@ def _compute_l0_rgb_notched(
     gamma: float,
     offsets: list[tuple[int, int]],
     metric: L0LearnedMetric | None,
-    notch: L0Notch | None,
+    blur: L0Blur | None,
     gain: L0GainControl | None = None,
 ) -> tuple[
     torch.Tensor,
@@ -577,7 +526,7 @@ def _compute_l0_rgb_notched(
     H, W, _ = img_rgb.shape
     device = img_rgb.device
     u = _project_image_rgb(img_rgb, metric)
-    u_tilde = notch.filter_channels(u) if notch is not None else u
+    u_tilde = blur.filter_channels(u) if blur is not None else u
     if gain is None:
         m_lum_sq, m_chr_sq = _compute_m_sq_lum_chroma(u_tilde, offsets)
         h_lum = _naka_squared(m_lum_sq, eta_lum)
@@ -608,7 +557,7 @@ def compute_l0_rgb(
     gamma: float,
     offsets: list[tuple[int, int]],
     metric: L0LearnedMetric | None = None,
-    notch: L0Notch | None = None,
+    blur: L0Blur | None = None,
     gain: L0GainControl | None = None,
 ) -> tuple[
     torch.Tensor,
@@ -631,15 +580,15 @@ def compute_l0_rgb(
     eta_c = resolve_eta(eta_chr)
     gamma_used = float(gamma)
 
-    if notch is not None or gain is not None:
-        return _compute_l0_rgb_notched(
+    if blur is not None or gain is not None:
+        return _compute_l0_rgb_blurred(
             img_rgb,
             eta_lum=eta_l,
             eta_chr=eta_c,
             gamma=gamma_used,
             offsets=offsets,
             metric=metric,
-            notch=notch,
+            blur=blur,
             gain=gain,
         )
 
@@ -701,7 +650,7 @@ def run_l0(
     offsets: list[tuple[int, int]],
     verbose: bool = True,
     metric: L0LearnedMetric | None = None,
-    notch: L0Notch | None = None,
+    blur: L0Blur | None = None,
     gain: L0GainControl | None = None,
 ) -> dict:
     H, W = ir.shape[:2]
@@ -729,7 +678,7 @@ def run_l0(
             gamma=gamma,
             offsets=offsets,
             metric=metric,
-            notch=notch,
+            blur=blur,
             gain=gain,
         )
         eta_used_print = float(eta_l)
