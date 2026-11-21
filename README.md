@@ -1,22 +1,26 @@
 # HaCI: Harmonic Contour Integration
 
-A compact, fully distributed algorithm that extracts edges from RGB images through four stages:
+A compact, fully distributed algorithm that extracts edges from RGB images through four stages.
 
-1. **L0 — pixel harmonic contrast**  
-   Each pixel is compared to its eight neighbors in a learned luminance/chroma metric. Each direction's contrast is divided by its own energy plus a learned spatial pool of local contrast (contrast gain control). The result is a per-pixel harmonic field.
-
-2. **L1 — oriented pooling**  
-   L0 harmonics are summed over small, overlapping patches on a sparse cell grid. Each cell gets eight orientation-tuned responses and a dominant orientation `θ`.
-
-3. **Seed — facilitation and suppression**  
-   Each orientation response passes through Naka–Rushton gain control. Support from neighbouring cells along the contour (an association field with a learned curvature tolerance) scales the response and bridges gaps that have support on both sides. A divisive readout then divides each orientation response by the same orientation's response in the neighbouring cells, so a cell is coded relative to its same-orientation context. Parallel contours on both sides of a cell (flank suppression) divide it further, which damps texture and gratings but leaves a lone edge, or an edge beside a single parallel one, untouched. The result is per-cell contour density `ρ`.
-
-4. **Render — ridge back-projection**  
-   Cell `ρ` is splatted back to full resolution with learned 1D kernels aligned to local `θ`, producing a soft boundary map. Non-max suppression yields the final edge map.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/pipeline-dark.png">
+    <img src="assets/readme/pipeline-light.png" width="100%" alt="The four stages on a photo of a horse.">
+  </picture>
+</p>
 
 > **Paper:** [HaCI: Harmonic Contour Integration for Edge Detection](https://zenodo.org/records/23403643), DOI [10.5281/zenodo.23403643](https://doi.org/10.5281/zenodo.23403643).
 
-For collaboration contact me on: siddharth.br@proton.me 
+For collaboration contact me on: siddharth.br@proton.me
+
+<p align="center">
+  <a href="https://github.com/RenderBear/haci">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/readme/star-dark.svg">
+      <img src="assets/readme/star-light.svg" width="640" alt="Find HaCI useful? A star helps others find it too.">
+    </picture>
+  </a>
+</p>
 
 ## Examples
 
@@ -25,10 +29,6 @@ For collaboration contact me on: siddharth.br@proton.me
   <img src="assets/edges.png" alt="Detected edges" width="48%" />
 </p>
 
-<p align="center">
-  <img src="assets/horse.jpg" alt="Horse" width="48%" />
-  <img src="assets/horse_edges.png" alt="Horse edges" width="48%" />
-</p>
 <p align="center">
   <img src="assets/alley.jpg" alt="Alley" width="48%" />
   <img src="assets/alley_edges.png" alt="Alley edges" width="48%" />
