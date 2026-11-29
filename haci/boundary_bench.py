@@ -11,7 +11,10 @@ area under the 0.01-resampled PR curve.
 ``correspond_pixels`` solves the same integer assignment as the Berkeley CSA matcher (distances
 ×100, rounded; an unmatched pixel costs ``outlier_cost · max_dist · diagonal``, so the match count
 is maximised first and the total distance second), but with every outlier connection present where
-the C++ code samples six at random.
+the C++ code samples six at random. With one annotation (BRIND's single map) recall and precision
+both count the matched pairs and only their number is needed, which is the size of a maximum
+matching: ``match_count`` finds it as a maximum flow without the costs, the same counts in a
+fraction of the assignment's time, which on some thresholds of some images ran for minutes.
 """
 
 from __future__ import annotations
@@ -20,9 +23,8 @@ import os
 import signal
 
 import numpy as np
-from scipy import ndimage
-from scipy.sparse import coo_matrix
-from scipy.sparse.csgraph import min_weight_full_bipartite_matching
+from scipy.sparse import coo_matrix, csr_matrix
+from scipy.sparse.csgraph import maximum_flow, min_weight_full_bipartite_matching
 from scipy.spatial import cKDTree
 
 MAX_DIST = 0.0075
@@ -60,15 +62,40 @@ _NEIGHBOUR_BITS = np.array([[8, 4, 2], [16, 0, 1], [32, 64, 128]], dtype=np.uint
 
 
 def thin(bmap: np.ndarray) -> np.ndarray:
-    skel = np.asarray(bmap, dtype=bool).astype(np.uint8)
-    n_prev, n_cur = -1, int(skel.sum())
-    while n_cur != n_prev:
-        n_prev = n_cur
-        for lut in _THIN_LUTS:
-            code = ndimage.correlate(skel, _NEIGHBOUR_BITS, mode="constant")
-            skel[lut[code]] = 0
-        n_cur = int(skel.sum())
-    return skel.astype(bool)
+    """bwmorph(bmap, 'thin', inf): the two sub-iterations in turn, each removing at once every pixel
+    whose neighbours' code its table marks, until a pass of both removes nothing.
+
+    A pixel's code changes only when a neighbour is removed, so a sub-iteration reads again only
+    the pixels next to one removed since it last ran; the others it would leave as it left them. The
+    passes and the result are those of reading every pixel every time, at the cost of the pixels
+    that change: a wide ridge takes a hundred passes, each of which used to read the whole image."""
+    b = np.asarray(bmap, dtype=bool)
+    H, W = b.shape
+    Wp = W + 2
+    # a zero border, so every pixel's neighbours are in the array
+    skel = np.zeros((H + 2) * Wp, dtype=np.uint8)
+    skel.reshape(H + 2, Wp)[1:-1, 1:-1] = b
+    near = [(dy * Wp + dx, _NEIGHBOUR_BITS[dy + 1, dx + 1]) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if dy or dx]
+    around = np.array([0] + [o for o, _ in near])
+    pending = [skel.astype(bool), skel.astype(bool)]  # per sub-iteration, the pixels to read again
+    while True:
+        removed = 0
+        for s, lut in enumerate(_THIN_LUTS):
+            px = np.flatnonzero(pending[s] & (skel > 0))
+            code = np.zeros(len(px), dtype=np.uint8)
+            for o, bit in near:
+                code |= skel[px + o] * bit
+            gone = px[lut[code]]
+            pending[s][:] = False
+            if len(gone):
+                skel[gone] = 0
+                touched = (gone[:, None] + around).ravel()
+                pending[0][touched] = True
+                pending[1][touched] = True
+            removed += len(gone)
+        if removed == 0:
+            break
+    return skel.reshape(H + 2, Wp)[1:-1, 1:-1].astype(bool)
 
 
 # ── correspondPixels ─────────────────────────────────────────────────────────
@@ -124,6 +151,34 @@ def correspond_pixels(
     return match1, match2
 
 
+def match_count(bmap1: np.ndarray, bmap2: np.ndarray, max_dist: float = MAX_DIST) -> int:
+    """How many pairs correspond_pixels() matches, without its assignment.
+
+    Each pair it matches saves two outlier costs, more than any pair within ``max_dist`` costs in
+    distance, so its optimum matches as many pairs as can be matched and only then weighs their
+    distances: the count is the size of a maximum matching between the two maps' pixels within
+    ``max_dist``, the maximum flow from a source through each map1 pixel and each pair to each map2
+    pixel and a sink, every capacity 1. Which pixels it pairs may differ where distances tie; how
+    many cannot. Dinic's method finds the flow in milliseconds; scipy's maximum_bipartite_matching
+    took 100 s on one orientation of one such graph (BRIND 10081 at t = 0.81, 51,658 pairs)."""
+    if bmap1.shape != bmap2.shape:
+        raise ValueError(f"shape mismatch: {bmap1.shape} vs {bmap2.shape}")
+    p1 = np.argwhere(bmap1)
+    p2 = np.argwhere(bmap2)
+    if len(p1) == 0 or len(p2) == 0:
+        return 0
+    radius = float(max_dist) * float(np.hypot(*bmap1.shape))
+    pairs = cKDTree(p1).sparse_distance_matrix(cKDTree(p2), radius, output_type="ndarray")
+    if len(pairs) == 0:
+        return 0
+    n1, n2 = len(p1), len(p2)
+    source, sink = n1 + n2, n1 + n2 + 1
+    rows = np.concatenate([np.full(n1, source), pairs["i"], n1 + np.arange(n2)])
+    cols = np.concatenate([np.arange(n1), n1 + pairs["j"], np.full(n2, sink)])
+    graph = csr_matrix((np.ones(len(rows), dtype=np.int32), (rows, cols)), shape=(sink + 1, sink + 1))
+    return int(maximum_flow(graph, source, sink, method="dinic").flow_value)
+
+
 # ── evaluation_bdry_image ────────────────────────────────────────────────────
 
 def evaluate_image(
@@ -144,6 +199,12 @@ def evaluate_image(
         bmap = pb >= th
         if thin_pb:
             bmap = thin(bmap)
+        if len(gts) == 1:
+            # one annotation: recall and precision both count the matched pairs (match_count)
+            k = match_count(bmap, gts[0], max_dist)
+            sum_r[t], cnt_r[t] = int(gts[0].sum()), k
+            sum_p[t], cnt_p[t] = int(bmap.sum()), k
+            continue
         acc_p = np.zeros(bmap.shape, dtype=bool)
         for gt in gts:
             m1, m2 = correspond_pixels(bmap, gt, max_dist)
