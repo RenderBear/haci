@@ -11,7 +11,6 @@ from PIL import Image
 
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 from torch.utils.data import DataLoader, Dataset
 
 from haci.L0 import (
@@ -529,24 +528,30 @@ def mask_gt_by_agreement(
     return torch.where(y >= min_agreement, y, torch.zeros_like(y))
 
 
-def bce_loss(
-    pred: torch.Tensor,
-    target: torch.Tensor,
-    *,
-    pos_threshold: float = 0.5,
-    eps: float = 1e-6,
-) -> torch.Tensor:
-    pred = pred.nan_to_num(0.0).clamp(eps, 1.0 - eps)
+def tempered_beta(share: float, balance_exp: float = 1.0) -> float:
+    """Tempered class-balance weight β_eff = w_+ / (1 + w_+) with w_+ = ((1 − s) / s)^α.
+    α = 1 is full inverse-share balancing (β = 1 − s); α = 0.5 is square-root balancing."""
+    w_pos = ((1.0 - share) / share) ** float(balance_exp)
+    return w_pos / (1.0 + w_pos)
+
+
+def drawn_share(cache_dir: str, stems: list[str], *, min_agreement: float = 0.0) -> float:
+    """The share of the training maps' mass that is drawn, pooled over the cached set (after the
+    agreement mask). The Brier loss takes one β for the whole training set from it."""
+    mass, n = 0.0, 0
+    for stem in stems:
+        data = torch.load(os.path.join(cache_dir, f"{stem}.pt"), map_location="cpu", weights_only=False)
+        mass += float(mask_gt_by_agreement(data["gt"], min_agreement).clamp(0.0, 1.0).sum())
+        n += data["gt"].numel()
+    return mass / max(n, 1)
+
+
+def brier_loss(pred: torch.Tensor, target: torch.Tensor, beta: float) -> torch.Tensor:
+    """Edge training loss: tempered Brier squared deviation β·y·(1−p)² + (1−β)·(1−y)·p², with one
+    β for the whole training set (tempered_beta of drawn_share)."""
     y = target.clamp(0.0, 1.0)
-    n = y.numel()
-    n_pos = (y >= pos_threshold).sum().to(y.dtype)
-    n_neg = n - n_pos
-    if n_pos <= 0 or n_neg <= 0:
-        return F.binary_cross_entropy(pred, y, reduction="mean")
-    beta = n_neg / n
-    one_m_beta = n_pos / n
-    loss = -(beta * y * pred.log() + one_m_beta * (1.0 - y) * (1.0 - pred).log())
-    return loss.mean()
+    p = pred.nan_to_num(0.0).clamp(0.0, 1.0)
+    return (beta * y * (1.0 - p).square() + (1.0 - beta) * (1.0 - y) * p.square()).mean()
 
 
 def upgrade_model_state_dict(state_dict: dict) -> dict:
@@ -580,6 +585,7 @@ def debug_seed_batch(
     meta_list,
     device,
     *,
+    beta: float,
     gt_min_agreement: float = 0.0,
 ):
     model.train()
@@ -603,7 +609,7 @@ def debug_seed_batch(
     )
     Hg, Wg = meta["Hg"], meta["Wg"]
     gt = mask_gt_by_agreement(meta["gt"][:Hg, :Wg], gt_min_agreement)
-    loss = bce_loss(bmap[:Hg, :Wg], gt)
+    loss = brier_loss(bmap[:Hg, :Wg], gt, beta)
     loss.backward()
 
     print("\n--- seed debug ---")
@@ -822,6 +828,13 @@ def main():
         help="zero soft-GT pixels below this level before loss (0 disables)",
     )
     ap.add_argument(
+        "--loss-balance-exp",
+        dest="loss_balance_exp",
+        type=float,
+        default=TRAIN.LOSS_BALANCE_EXP,
+        help="exponent α for tempered class balance w_+ = ((1 − s) / s)^α",
+    )
+    ap.add_argument(
         "--debug-seed",
         action="store_true",
         help="Run one batch, print seed stats and seed / L0 gain-control gradients, then exit",
@@ -855,14 +868,6 @@ def main():
         f"device={device}  gt_format={gt_format}  batch={args.batch_size}"
         f"  n={mt}"
     )
-    gt_agree_note = (
-        f"  gt_min_agreement={args.gt_min_agreement:g}"
-        if args.gt_min_agreement > 0.0
-        else ""
-    )
-    print(
-        f"Loss: balanced BCE (soft GT){gt_agree_note}"
-    )
 
     train_cache = os.path.join(args.cache_dir, "train")
     print(f"\nprecomputing train...")
@@ -878,6 +883,19 @@ def main():
         print(f"\nerror: no training images found.")
         return
     print(f"  training on all {len(fit_stems)}")
+
+    # one β for the whole training set, from the share of its maps' mass that is drawn
+    share = drawn_share(train_cache, fit_stems, min_agreement=args.gt_min_agreement)
+    if not 0.0 < share < 1.0:
+        print(f"\nerror: the target draws {share:.2%} of the training maps; the loss needs both kinds of pixel.")
+        return
+    beta = tempered_beta(share, args.loss_balance_exp)
+    agree_note = f", below {args.gt_min_agreement:g} zeroed" if args.gt_min_agreement > 0.0 else ""
+    print(
+        f"\nLoss: tempered Brier squared deviation (α={args.loss_balance_exp:g})"
+        f"\n  {share:.2%} of the maps' mass drawn{agree_note}, "
+        f"a drawn pixel {beta / (1.0 - beta):.1f} times one not drawn"
+    )
 
     model = HaCIE2E(eps=SEED.EPS).to(device)
     if resume is not None:
@@ -926,6 +944,7 @@ def main():
             model,
             prepare_batch(moved, device, model),
             device,
+            beta=beta,
             gt_min_agreement=args.gt_min_agreement,
         )
         return
@@ -986,7 +1005,7 @@ def main():
                 gc_ = mask_gt_by_agreement(
                     m["gt"][:Hg_i, :Wg_i], args.gt_min_agreement,
                 )
-                loss_i = bce_loss(bc, gc_) / n_bm
+                loss_i = brier_loss(bc, gc_, beta) / n_bm
 
                 if not loss_i.requires_grad:
                     raise RuntimeError(

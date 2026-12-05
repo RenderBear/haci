@@ -118,6 +118,10 @@ TRAIN = SimpleNamespace(
     GRAD_CLIP=1.0,
     NUM_WORKERS=0,
     GT_MIN_AGREEMENT=0.0,
+    # The training loss is a tempered Brier squared deviation β·y·(1−p)² + (1−β)·(1−y)·p², one β
+    # for the training set: β = w_+ / (1 + w_+), w_+ = ((1 − s) / s)^LOSS_BALANCE_EXP, s the share
+    # of the training maps' mass that is drawn (--loss-balance-exp).
+    LOSS_BALANCE_EXP=0.5,
     L0_CACHE_VERSION=3,
 )
 

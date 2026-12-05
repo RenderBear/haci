@@ -25,24 +25,27 @@ For collaboration contact me on: siddharth.br@proton.me
 ## Examples
 
 <p align="center">
-  <img src="assets/cat.png" alt="Input example" width="48%" />
-  <img src="assets/edges.png" alt="Detected edges" width="48%" />
+  <img src="assets/cat.png" alt="Cat" width="48%" />
+  <img src="assets/cat_softmap.png" alt="Cat soft map" width="48%" />
 </p>
-
 <p align="center">
   <img src="assets/alley.jpg" alt="Alley" width="48%" />
-  <img src="assets/alley_edges.png" alt="Alley edges" width="48%" />
+  <img src="assets/alley_softmap.png" alt="Alley soft map" width="48%" />
 </p>
 <p align="center">
-  <img src="assets/face.jpg" alt="Portrait" width="48%" />
-  <img src="assets/face_edges.png" alt="Portrait edges" width="48%" />
+  <img src="assets/colour_pigments.jpg" alt="Colour pigments" width="48%" />
+  <img src="assets/colour_pigments_softmap.png" alt="Colour pigments soft map" width="48%" />
+</p>
+<p align="center">
+  <img src="assets/horse.jpg" alt="Horse" width="48%" />
+  <img src="assets/horse_softmap.png" alt="Horse soft map" width="48%" />
 </p>
 <p align="center">
   <img src="assets/staircase.jpg" alt="Spiral staircase" width="48%" />
-  <img src="assets/staircase_edges.png" alt="Spiral staircase edges" width="48%" />
+  <img src="assets/staircase_softmap.png" alt="Spiral staircase soft map" width="48%" />
 </p>
 
-<p align="center"><em>Left: input image. Right: HaCI edge map from the bundled pretrained model, thresholded at 0.74 the ODS threshold on BRIND</em></p>
+<p align="center"><em>Left: input image. Right: HaCI soft map from the bundled pretrained model</em></p>
 
 ## Benchmarks
 
@@ -50,8 +53,8 @@ Scores for `pretrained/edge.pt` on the BRIND test set (200 images; the model was
 
 | Output | ODS | Threshold | Precision | Recall | OIS | AP |
 | --- | --- | --- | --- | --- | --- | --- |
-| NMS-thinned map (`s_eval`) | 0.7160 | 0.74 | 0.6841 | 0.7509 | 0.7383 | 0.7598 |
-| Raw soft map (`c_eval`) | 0.7136 | 0.74 | 0.6891 | 0.7399 | 0.7347 | 0.6655 |
+| NMS-thinned map (`s_eval`) | 0.7236 | 0.35 | 0.6983 | 0.7508 | 0.7441 | 0.7682 |
+| Raw soft map (`c_eval`) | 0.7202 | 0.35 | 0.7068 | 0.7341 | 0.7398 | 0.7246 |
 
 Threshold is the cut on the map at which ODS is reached; precision and recall are taken there.
 
@@ -172,7 +175,7 @@ uv run infer -i assets/cat.png
 uv run infer -i ~/Pictures/photo.jpg
 ```
 
-Outputs go to `--output_dir` (default: `output/results/`). Add `-d` / `--diagnostics` for pinwheel, ρ maps, and overlay PNGs; add `-v` / `--verbose` to print learned parameters. Use `-t` to set the treshold, default is 0.5. 
+Outputs go to `--output_dir` (default: `output/results/`): `<stem>_edges.png`, the map thresholded, and `<stem>_softmap.png`, the map before the threshold. Add `-d` / `--diagnostics` for pinwheel, ρ maps, and overlay PNGs; add `-v` / `--verbose` to print learned parameters. Use `-t` to set the treshold, default is 0.5. 
 
 ### Pretrained model
 
@@ -197,7 +200,7 @@ Trains on BRIND in `data/train` by default:
 uv run train
 ```
 
-Main flags: `--train_imgs`, `--train_gt`, `--gt_format` (`png` / `mat`; auto-detected from the GT folder if omitted), `--epochs` (default `50`), `--lr` (default `5e-2`), `--batch_size`, `-n` (cap the number of images), `--device`, `--output_dir`, `--checkpoints_dir`, `--cache_dir`, `--num_workers` (default `0`: cached items load in milliseconds, and starting worker processes each epoch costs more than it saves), `--grad_clip`, `--gt_min_agreement`, `--resume`. `--debug-seed` runs one batch and prints the seed's parameters and gradients.
+Main flags: `--train_imgs`, `--train_gt`, `--gt_format` (`png` / `mat`; auto-detected from the GT folder if omitted), `--epochs` (default `50`), `--lr` (default `5e-2`), `--batch_size`, `-n` (cap the number of images), `--device`, `--output_dir`, `--checkpoints_dir`, `--cache_dir`, `--num_workers` (default `0`: cached items load in milliseconds, and starting worker processes each epoch costs more than it saves), `--grad_clip`, `--gt_min_agreement`, `--loss-balance-exp` (the class-balance exponent of the loss, a tempered Brier squared deviation; default `0.5`), `--resume`. `--debug-seed` runs one batch and prints the seed's parameters and gradients.
 
 To continue an interrupted run, add `--resume`: it loads `intermediate.pt` from `--checkpoints_dir` (or the path you give it) and picks up at the next epoch.
 
@@ -392,7 +395,7 @@ uv run infer -i /path/to/images/photo.png \
 | -------------- | ----------------------------- | ----------------------------------------------------------------- |
 | `-i`, `--image`| *(required)*                  | Path to the input image                                           |
 | `--model`      | `pretrained/edge.pt`          | Checkpoint                                                        |
-| `--output_dir` | `output/results`              | Where edge PNGs (and diagnostics) are written                     |
+| `--output_dir` | `output/results`              | Where the edge and soft-map PNGs (and diagnostics) are written    |
 | `-d`, `--diagnostics` | off                    | Save pinwheel, ρ maps, geometry, overlay, etc.                    |
 | `-t`, `--threshold` | `0.5`                     | Binarization threshold on the soft boundary map                   |
 | `--ridge-nms`  | on                            | Directional NMS along renderer θ; use `--no-ridge-nms` for raw map |

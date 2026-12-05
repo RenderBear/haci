@@ -377,7 +377,7 @@ def main():
         action="store_true",
         help="Save additional diagnostics: base, l0_pinwheel, h2m (lum/chr/combined), "
         "l1_moments, rho (row1: η_z NR, row2: after association field + surround), "
-        "geometry (ρ_assoc, S), render_softmap, render_theta_bins, overlay.",
+        "geometry (ρ_assoc, S), render_theta_bins, overlay.",
     )
     ap.add_argument(
         "--gt_dir",
@@ -507,14 +507,15 @@ def main():
     Image.fromarray(edges_u8, mode="L").save(p_pix)
     saved_files.append(p_pix)
 
+    # the rendered map before the threshold
+    p_soft = os.path.join(od, f"{stem}_softmap.png")
+    save_rho_png(bmap, p_soft)
+    saved_files.append(p_soft)
+
     if args.diagnostics:
         p_ov = os.path.join(od, f"{stem}_overlay.png")
         viz_infer_base_edges_overlay(prep["img_pinwheel"], edges_u8, p_ov)
         saved_files.append(p_ov)
-
-        p_ridge = os.path.join(od, f"{stem}_render_softmap.png")
-        save_rho_png(bmap, p_ridge)
-        saved_files.append(p_ridge)
 
         p_orient = os.path.join(od, f"{stem}_render_theta_bins.png")
         viz_infer_shape_readout(
